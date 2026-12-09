@@ -46,6 +46,23 @@ main{padding:14px max(4vw,12px) 40px}
 .v .new{position:absolute;left:8px;top:8px;background:var(--acc);font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px}
 .v h3{font-size:15px;line-height:1.35;margin:9px 2px 3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
 .v p{margin:0 2px;color:var(--mute);font-size:13px}
+.ldot{width:12px;height:12px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px rgba(255,90,78,.25);flex:none;margin:0 6px}
+.lt .lav{position:absolute;inset:0;display:grid;place-items:center;background:#16181d}
+.lt .lav img{width:38%;height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover}
+.lt.off{opacity:.6}
+.ch button[aria-pressed=true]{border-color:var(--acc);color:#ffb3ad}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--card)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.grp{margin-bottom:26px}
+.gh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.gh img,.gh .av{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#333;flex:none}
+.gh h2{font-size:19px;margin:0 auto 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh button{padding:6px 12px;font-size:14px}
+.rowv{display:grid;grid-auto-flow:column;grid-auto-columns:260px;gap:16px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 4px 8px;scrollbar-width:thin}
+.rowv .v{scroll-snap-align:start}
+.tv .rowv{grid-auto-columns:calc((100% - 48px) / 4.3)}
+@media(max-width:600px){.rowv{grid-auto-columns:72vw}}
 .msg{color:var(--mute);text-align:center;padding:40px 10px;max-width:520px;margin:auto}
 .msg b{color:var(--ink);display:block;font-size:20px;margin-bottom:6px}
 .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;color:var(--mute);font-size:14px}
@@ -113,9 +130,11 @@ main{padding:14px max(4vw,12px) 40px}
   <!-- Akış -->
   <section id="vFeed" class="hide">
     <div class="tools">
+      <span class="seg"><button id="tGroup" aria-pressed="true">Kanal kanal</button><button id="tMix" aria-pressed="false">Karışık</button></span>
       <label><input type="checkbox" id="cShorts" checked> Shorts'ları gizle</label>
       <span id="sInfo"></span>
     </div>
+    <div id="liveBox"></div>
     <div class="grid" id="grid"></div>
     <div class="msg hide" id="mEmpty"><b>Henüz kanal yok</b>Sağ üstteki “＋ Kanallar” ile takip etmek istediğiniz kanalları ekleyin.</div>
   </section>
@@ -181,6 +200,8 @@ let channels = ls.get("kn_channels", []);
 let videos = ls.get("kn_videos", []);
 let filter = ls.get("kn_filter", "all");
 let hideShorts = ls.get("kn_hideShorts", true);
+let grouped = ls.get("kn_grouped", true);
+let liveMap = ls.get("kn_live", {});
 let shown = [];
 let curIdx = -1;
 let lastSeen = ls.get("kn_lastSeen", "");
@@ -224,19 +245,71 @@ function renderChips(){
   $("chips").innerHTML = all + channels.map(c => `<button class="chip" data-f="${esc(c.channel_id)}" aria-pressed="${filter === c.channel_id}">${c.thumb ? `<img src="${esc(c.thumb.replace(/=s\d+-/, "=s88-"))}" alt="" loading="lazy">` : `<span class="av"></span>`}${esc(c.title)}</button>`).join("");
 }
 
-function renderFeed(){
-  if (filter !== "all" && !channels.some(c => c.channel_id === filter)) filter = "all";
-  renderChips();
-  shown = videos.filter(v => (filter === "all" || v.channel_id === filter) && !(hideShorts && v.short));
-  $("mEmpty").classList.toggle("hide", channels.length > 0);
-  $("grid").innerHTML = shown.slice(0, 200).map((v, i) => `
+function card(v, i, withCh){
+  return `
     <button class="v" data-i="${i}">
       <div class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy">
         ${prevSeen && v.published > prevSeen ? `<span class="new">YENİ</span>` : ""}
         ${v.short ? `<span class="bd">Shorts</span>` : ""}</div>
       <h3>${esc(v.title)}</h3>
-      <p>${esc(chName(v.channel_id))} · ${esc(ago(v.published))}</p>
-    </button>`).join("");
+      <p>${withCh ? esc(chName(v.channel_id)) + " · " : ""}${esc(ago(v.published))}</p>
+    </button>`;
+}
+function renderLive(){
+  const favs = channels.filter(c => c.canli);
+  if (!favs.length || filter !== "all") { $("liveBox").innerHTML = ""; return; }
+  const sorted = [...favs].sort((a, b) => (liveMap[b.channel_id]?.live ? 1 : 0) - (liveMap[a.channel_id]?.live ? 1 : 0));
+  $("liveBox").innerHTML = `<section class="grp"><div class="gh"><span class="ldot"></span><h2>Canlı TV</h2></div><div class="rowv">` + sorted.map(c => {
+    const L = liveMap[c.channel_id] || {};
+    const img = c.thumb ? esc(c.thumb.replace(/=s\d+-/, "=s176-")) : "";
+    return `<button class="v lt${L.live ? "" : " off"}" data-lt="${esc(c.channel_id)}">
+      <div class="th">${L.live ? `<img src="https://i.ytimg.com/vi/${esc(L.video)}/mqdefault.jpg" alt="" loading="lazy"><span class="new">● CANLI</span>` : `<div class="lav">${img ? `<img src="${img}" alt="">` : ""}</div><span class="bd">Yayında değil</span>`}</div>
+      <h3>${esc(c.title)}</h3>
+    </button>`;
+  }).join("") + `</div></section>`;
+}
+async function refreshLive(){
+  if (!code || !channels.some(c => c.canli)) return;
+  try{
+    const j = await call("live");
+    liveMap = {}; j.live.forEach(x => liveMap[x.channel_id] = x);
+    ls.set("kn_live", liveMap); renderLive();
+  }catch(e){}
+}
+function playLive(cid){
+  const c = channels.find(c => c.channel_id === cid) || {}, L = liveMap[cid];
+  if (!L || !L.live) { toast((c.title || "Kanal") + " şu an canlı yayında değil"); refreshLive(); return; }
+  openEmbed(`https://www.youtube.com/embed/${encodeURIComponent(L.video)}?autoplay=1&playsinline=1&rel=0`, (c.title || "") + " — canlı", `https://www.youtube.com/watch?v=${encodeURIComponent(L.video)}`);
+  curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true;
+}
+$("liveBox").onclick = e => { const b = e.target.closest("[data-lt]"); if (b) playLive(b.dataset.lt); };
+function renderFeed(){
+  if (filter !== "all" && !channels.some(c => c.channel_id === filter)) filter = "all";
+  renderChips();
+  renderLive();
+  $("tGroup").setAttribute("aria-pressed", grouped); $("tMix").setAttribute("aria-pressed", !grouped);
+  const ok = v => !(hideShorts && v.short);
+  $("mEmpty").classList.toggle("hide", channels.length > 0);
+  if (grouped && filter === "all") {
+    shown = []; let html = "";
+    const newest = id => (videos.find(v => v.channel_id === id && ok(v)) || {}).published || "";
+    [...channels].sort((a, b) => newest(b.channel_id).localeCompare(newest(a.channel_id))).forEach(c => {
+      const list = videos.filter(v => v.channel_id === c.channel_id && ok(v)).sort((a, b) => b.published.localeCompare(a.published));
+      const base = shown.length; shown.push(...list);
+      html += `<section class="grp">
+        <div class="gh">${c.thumb ? `<img src="${esc(c.thumb.replace(/=s\d+-/, "=s88-"))}" alt="" loading="lazy">` : `<span class="av"></span>`}
+          <h2>${esc(c.title)}</h2>
+          <button data-gf="${esc(c.channel_id)}">Tümü ›</button>
+          <button data-glive="${esc(c.channel_id)}">● Canlı</button></div>
+        <div class="rowv">${list.length ? list.map((v, k) => card(v, base + k, false)).join("") : `<p class="sub" style="margin:4px 0 0">Gösterilecek video yok.</p>`}</div>
+      </section>`;
+    });
+    $("grid").className = "groups"; $("grid").innerHTML = html;
+    return;
+  }
+  $("grid").className = "grid";
+  shown = videos.filter(v => (filter === "all" || v.channel_id === filter) && ok(v)).sort((a, b) => b.published.localeCompare(a.published));
+  $("grid").innerHTML = shown.slice(0, 200).map((v, i) => card(v, i, filter === "all")).join("");
   if (channels.length && !shown.length) $("grid").innerHTML = `<div class="msg">Bu seçimde gösterilecek video yok.</div>`;
 }
 
@@ -245,7 +318,7 @@ function renderManage(){
     <div class="ch">
       ${c.thumb ? `<img src="${esc(c.thumb.replace(/=s\d+-/, "=s88-"))}" alt="" loading="lazy">` : `<span class="av"></span>`}
       <span class="nm">${esc(c.title)}</span>
-      <button data-live="${esc(c.channel_id)}" title="Şu anki canlı yayını aç">● Canlı</button>
+      <button data-fav="${esc(c.channel_id)}" aria-pressed="${!!c.canli}" title="Canlı TV listesine ekle/çıkar">${c.canli ? "★" : "☆"} Canlı TV</button>
       <button data-up="${i}" ${i === 0 ? "disabled" : ""} title="Yukarı">↑</button>
       <button data-del="${esc(c.channel_id)}" title="Kaldır">Kaldır</button>
     </div>`).join("") : `<p class="sub" style="padding-top:14px">Henüz kanal eklenmedi.</p>`;
@@ -260,7 +333,7 @@ async function refresh(quiet){
     ls.set("kn_channels", channels); ls.set("kn_videos", videos);
     const fails = (j.failed || []).length;
     $("sInfo").textContent = `${channels.length} kanal · ${new Date().toLocaleTimeString("tr-TR", { hour:"2-digit", minute:"2-digit" })}` + (fails ? ` · ${fails} kanal alınamadı` : "");
-    renderFeed(); renderManage();
+    renderFeed(); renderManage(); refreshLive();
     if (videos[0]) { ls.set("kn_lastSeen", videos[0].published); }
   }catch(e){
     $("sInfo").textContent = "Güncellenemedi: " + e.message;
@@ -323,6 +396,7 @@ $("iAdd").addEventListener("keydown", e => { if (e.key === "Enter") $("bAdd").cl
 
 $("chList").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.fav) { try{ const j = await call("fav", { channel_id: b.dataset.fav, canli: b.getAttribute("aria-pressed") !== "true" }); channels = j.channels; ls.set("kn_channels", channels); renderManage(); refreshLive(); }catch(err){ toast(err.message); } return; }
   if (b.dataset.live) { const c = channels.find(c => c.channel_id === b.dataset.live); openEmbed(`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(b.dataset.live)}&autoplay=1&playsinline=1`, (c ? c.title : "") + " — canlı yayın", `https://www.youtube.com/channel/${encodeURIComponent(b.dataset.live)}/live`); curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true; return; }
   try{
     if (b.dataset.del) {
@@ -339,7 +413,13 @@ $("chList").onclick = async e => {
 };
 
 $("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; filter = b.dataset.f; ls.set("kn_filter", filter); renderFeed(); };
-$("grid").onclick = e => { const b = e.target.closest(".v"); if (b) play(+b.dataset.i); };
+$("grid").onclick = e => {
+  const g = e.target.closest("[data-gf]"); if (g) { filter = g.dataset.gf; ls.set("kn_filter", filter); renderFeed(); window.scrollTo(0, 0); return; }
+  const l = e.target.closest("[data-glive]"); if (l) { const cid = l.dataset.glive; if (liveMap[cid]?.live) { playLive(cid); } else { const c = channels.find(c => c.channel_id === cid); openEmbed(`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(cid)}&autoplay=1&playsinline=1`, (c ? c.title : "") + " — canlı yayın", `https://www.youtube.com/channel/${encodeURIComponent(cid)}/live`); curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true; } return; }
+  const b = e.target.closest(".v"); if (b) play(+b.dataset.i);
+};
+$("tGroup").onclick = () => { grouped = true; ls.set("kn_grouped", true); filter = "all"; ls.set("kn_filter", filter); renderFeed(); };
+$("tMix").onclick = () => { grouped = false; ls.set("kn_grouped", false); renderFeed(); };
 $("cShorts").checked = hideShorts;
 $("cShorts").onchange = () => { hideShorts = $("cShorts").checked; ls.set("kn_hideShorts", hideShorts); renderFeed(); };
 $("bRefresh").onclick = () => refresh();
@@ -395,6 +475,7 @@ if (q && fmtCode(q).replace(/-/g, "").length >= 16) { code = fmtCode(q); ls.set(
 if (!code) { show("vSetup"); if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) $("pStandalone").classList.remove("hide"); }
 else { show("vFeed"); renderFeed(); refresh(true); if (isTV) setTimeout(() => { const f = document.querySelector(".v") || $("bManage"); f.focus(); }, 300); }
 setInterval(() => { if (code && !document.hidden && $("player").classList.contains("hide")) refresh(true); }, 10 * 60 * 1000);
+setInterval(() => { if (code && !document.hidden) refreshLive(); }, 3 * 60 * 1000);
 }
 </script>
 </body>
