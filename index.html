@@ -81,8 +81,28 @@ main{padding:14px max(4vw,12px) 40px}
 .code{font:700 clamp(26px,6vw,40px)/1.2 ui-monospace,Menlo,monospace;letter-spacing:.08em;background:#0c0d10;border:1px dashed var(--line);border-radius:14px;padding:16px;text-align:center;margin:10px 0;user-select:all}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
 .err{color:#ff8a80;min-height:22px;margin-top:8px;font-size:14px}
-#player{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
-#player .pv{flex:1;position:relative}
+#player{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#player .pv{flex:none;position:relative;width:100%;aspect-ratio:16/9;max-height:62vh;background:#000}
+#player .px,#player .hot{display:none}
+#player .plist{flex:1;overflow-y:auto;background:var(--bg);padding:12px 12px calc(16px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+.pnow{font-size:17px;font-weight:600;line-height:1.35;margin:2px 2px 4px}
+.pch{color:var(--mute);font-size:13px;margin:0 2px 14px}
+.plh{font-size:14px;color:var(--mute);margin:0 2px 8px;font-weight:600}
+.pi{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:start;width:100%;text-align:left;background:none;border:0;padding:6px 2px;border-radius:10px}
+.pi img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#222;display:block}
+.pi b{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pi span{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+.pi.cur{background:var(--card)}
+@media (orientation:landscape){
+  #player{padding:0}
+  #player .pv{flex:1;aspect-ratio:auto;max-height:none}
+  #player .plist{display:none}
+  #player .pb{position:absolute;left:0;right:0;bottom:0;z-index:4;background:linear-gradient(transparent,rgba(0,0,0,.9) 45%);padding:26px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));opacity:0;pointer-events:none;transition:opacity .25s}
+  #player.ui .pb{opacity:1;pointer-events:auto}
+  #player .hot{display:block;position:absolute;top:0;left:90px;right:90px;height:46px;z-index:3}
+  #player.ui .hot{display:none}
+  #player .px{display:block;position:absolute;z-index:5;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));min-height:40px;padding:6px 12px;background:rgba(0,0,0,.55);border-color:transparent;opacity:.6}
+}
 #player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #player .pb{display:flex;gap:8px;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#0b0b0d}
 #player .pt{flex:1;font-size:14px;color:#ddd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -172,13 +192,16 @@ main{padding:14px max(4vw,12px) 40px}
 
 <div id="player" class="hide" role="dialog" aria-label="Video">
   <div class="pv" id="pv"></div>
-  <div class="pb">
+  <button class="px" id="pX" aria-label="Kapat">✕</button>
+  <div class="hot" id="pHot" aria-hidden="true"></div>
+  <div class="pb" id="pBar">
     <button id="pClose">✕ Kapat</button>
     <button id="pPrev" title="Önceki">‹</button>
     <button id="pNext" title="Sonraki">›</button>
     <span class="pt" id="pTitle"></span>
     <a id="pYt" href="#" target="_blank" rel="noopener">YouTube'da aç</a>
   </div>
+  <div class="plist" id="pList"></div>
 </div>
 <div id="toast"></div>
 
@@ -279,7 +302,7 @@ async function refreshLive(){
 function playLive(cid){
   const c = channels.find(c => c.channel_id === cid) || {}, L = liveMap[cid];
   if (!L || !L.live) { toast((c.title || "Kanal") + " şu an canlı yayında değil"); refreshLive(); return; }
-  openEmbed(`https://www.youtube.com/embed/${encodeURIComponent(L.video)}?autoplay=1&playsinline=1&rel=0`, (c.title || "") + " — canlı", `https://www.youtube.com/watch?v=${encodeURIComponent(L.video)}`);
+  openEmbed(`https://www.youtube.com/embed/${encodeURIComponent(L.video)}?autoplay=1&playsinline=1&rel=0`, (c.title || "") + " — canlı", `https://www.youtube.com/watch?v=${encodeURIComponent(L.video)}`, cid);
   curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true;
 }
 $("liveBox").onclick = e => { const b = e.target.closest("[data-lt]"); if (b) playLive(b.dataset.lt); };
@@ -345,10 +368,27 @@ async function refresh(quiet){
 function play(i){
   const v = shown[i]; if (!v) return;
   curIdx = i;
-  openEmbed(`https://www.youtube.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`, v.title + " — " + chName(v.channel_id), `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`);
+  openEmbed(`https://www.youtube.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`, v.title + " — " + chName(v.channel_id), `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`, v.channel_id, v);
   $("pPrev").disabled = i <= 0; $("pNext").disabled = i >= shown.length - 1;
 }
-function openEmbed(src, title, yt){
+function renderPList(cid, cur){
+  const items = shown.map((v, i) => ({ v, i })).filter(x => x.v.channel_id === cid).slice(0, 40);
+  const head = cur ? `<div class="pnow">${esc(cur.title)}</div><p class="pch">${esc(chName(cid))} · ${esc(ago(cur.published))}</p>`
+                   : `<div class="pnow">${esc(chName(cid))}</div><p class="pch">Canlı yayın</p>`;
+  $("pList").innerHTML = head + (items.length ? `<p class="plh">Bu kanaldan</p>` + items.map(x => `
+    <button class="pi${cur && x.v.id === cur.id ? " cur" : ""}" data-pi="${x.i}">
+      <img src="https://i.ytimg.com/vi/${esc(x.v.id)}/mqdefault.jpg" alt="" loading="lazy">
+      <div><b>${esc(x.v.title)}</b><span>${esc(ago(x.v.published))}</span></div>
+    </button>`).join("") : "");
+  $("pList").scrollTop = 0;
+}
+function showUI(){
+  const P = $("player"); P.classList.add("ui");
+  clearTimeout(showUI.t); showUI.t = setTimeout(() => P.classList.remove("ui"), 3500);
+}
+function openEmbed(src, title, yt, cid, cur){
+  renderPList(cid || "", cur || null);
+  showUI();
   $("pv").innerHTML = `<iframe src="${esc(src)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
   $("pTitle").textContent = title; $("pYt").href = yt;
   $("player").classList.remove("hide");
@@ -415,7 +455,7 @@ $("chList").onclick = async e => {
 $("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; filter = b.dataset.f; ls.set("kn_filter", filter); renderFeed(); };
 $("grid").onclick = e => {
   const g = e.target.closest("[data-gf]"); if (g) { filter = g.dataset.gf; ls.set("kn_filter", filter); renderFeed(); window.scrollTo(0, 0); return; }
-  const l = e.target.closest("[data-glive]"); if (l) { const cid = l.dataset.glive; if (liveMap[cid]?.live) { playLive(cid); } else { const c = channels.find(c => c.channel_id === cid); openEmbed(`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(cid)}&autoplay=1&playsinline=1`, (c ? c.title : "") + " — canlı yayın", `https://www.youtube.com/channel/${encodeURIComponent(cid)}/live`); curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true; } return; }
+  const l = e.target.closest("[data-glive]"); if (l) { const cid = l.dataset.glive; if (liveMap[cid]?.live) { playLive(cid); } else { const c = channels.find(c => c.channel_id === cid); openEmbed(`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(cid)}&autoplay=1&playsinline=1`, (c ? c.title : "") + " — canlı yayın", `https://www.youtube.com/channel/${encodeURIComponent(cid)}/live`, cid); curIdx = -1; $("pPrev").disabled = $("pNext").disabled = true; } return; }
   const b = e.target.closest(".v"); if (b) play(+b.dataset.i);
 };
 $("tGroup").onclick = () => { grouped = true; ls.set("kn_grouped", true); filter = "all"; ls.set("kn_filter", filter); renderFeed(); };
@@ -430,13 +470,18 @@ $("bCopy").onclick = async () => { try{ await navigator.clipboard.writeText(code
 $("bHome").onclick = () => { location.href = location.pathname + "?k=" + encodeURIComponent(code.replace(/-/g, "")) + "&keep=1"; };
 $("bLogout").onclick = () => { if ($("bLogout").dataset.sure !== "1") { $("bLogout").dataset.sure = "1"; $("bLogout").textContent = "Eminseniz tekrar basın"; return; } ["kn_code","kn_channels","kn_videos","kn_lastSeen"].forEach(ls.del); location.reload(); };
 $("pClose").onclick = closePlayer;
+$("pX").onclick = closePlayer;
+$("pHot").onclick = showUI;
+$("pBar").addEventListener("pointerdown", showUI);
+$("pList").onclick = e => { const b = e.target.closest("[data-pi]"); if (b) play(+b.dataset.pi); };
+window.addEventListener("orientationchange", () => { if (!$("player").classList.contains("hide")) showUI(); });
 $("pPrev").onclick = () => play(curIdx - 1);
 $("pNext").onclick = () => play(curIdx + 1);
 
 /* Kumanda ile gezinme (ok tuşları) ve geri tuşu */
 function focusables(){
   const scope = $("player").classList.contains("hide") ? document : $("player");
-  return [...scope.querySelectorAll("button:not(:disabled),input,a[href]")].filter(el => el.offsetParent !== null || el.closest("#player"));
+  return [...scope.querySelectorAll("button:not(:disabled),input,a[href]")].filter(el => el.getClientRects().length > 0);
 }
 function moveFocus(dir){
   const cur = document.activeElement, list = focusables();
@@ -460,6 +505,7 @@ function moveFocus(dir){
 document.addEventListener("keydown", e => {
   const k = e.key, typing = document.activeElement && document.activeElement.tagName === "INPUT";
   const back = k === "Escape" || k === "Backspace" && !typing || k === "GoBack" || k === "BrowserBack" || e.keyCode === 10009 || e.keyCode === 461;
+  if (!$("player").classList.contains("hide")) showUI();
   if (back) {
     if (!$("player").classList.contains("hide")) { closePlayer(); e.preventDefault(); return; }
     if (!$("vManage").classList.contains("hide") || !$("vSettings").classList.contains("hide")) { $("bBack1").click(); e.preventDefault(); return; }
