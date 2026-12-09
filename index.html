@@ -95,6 +95,7 @@ main{padding:14px max(4vw,12px) 40px}
   <!-- Kurulum -->
   <section id="vSetup" class="panel hide">
     <h2>Kanallarım</h2>
+    <p class="sub hide" id="pStandalone" style="color:var(--ink);background:var(--card);border:1px solid var(--acc);border-radius:12px;padding:12px">Listeniz kaybolmadı. Ana ekrandaki uygulama Safari ile kayıt paylaşmaz. Safari’de ⚙ Ayarlar ekranındaki kodu aşağıya girin.</p>
     <p class="sub">Seçtiğiniz YouTube kanallarının son videoları tek listede. Liste bir senkron koduyla iPhone, Mac ve televizyonda aynı kalır.</p>
     <div class="card">
       <b>İlk kez mi kuruyorsunuz?</b>
@@ -136,6 +137,11 @@ main{padding:14px max(4vw,12px) 40px}
       <p class="sub" style="margin:6px 0 0">Bu kodu iPhone, Mac ve televizyonda girin; hepsi aynı listeyi gösterir. Kodu bilen herkes listeyi görebilir ve değiştirebilir, paylaşmayın.</p>
       <div class="code" id="codeBox"></div>
       <button id="bCopy">Kodu kopyala</button>
+    </div>
+    <div class="card">
+      <b>iPhone ana ekranına ekle</b>
+      <p class="sub" style="margin:6px 0 12px">iPhone’da ana ekrandaki uygulama Safari’nin kayıtlarını görmez. Önce bu butona basın, sonra açılan sayfada Paylaş → Ana Ekrana Ekle deyin. Ana ekrandaki uygulama listenizi kendiliğinden açar.</p>
+      <button id="bHome">Ana ekrana eklemek için hazırla</button>
     </div>
     <div class="card">
       <b>Bu cihazdan çık</b>
@@ -341,6 +347,7 @@ $("bManage").onclick = () => { show("vManage"); renderManage(); };
 $("bSettings").onclick = () => { $("codeBox").textContent = code; show("vSettings"); };
 $("bBack1").onclick = $("bBack2").onclick = () => { show("vFeed"); renderFeed(); refresh(true); };
 $("bCopy").onclick = async () => { try{ await navigator.clipboard.writeText(code); toast("Kod kopyalandı"); }catch(e){ toast("Kopyalanamadı, kodu elle yazın"); } };
+$("bHome").onclick = () => { location.href = location.pathname + "?k=" + encodeURIComponent(code.replace(/-/g, "")) + "&keep=1"; };
 $("bLogout").onclick = () => { if ($("bLogout").dataset.sure !== "1") { $("bLogout").dataset.sure = "1"; $("bLogout").textContent = "Eminseniz tekrar basın"; return; } ["kn_code","kn_channels","kn_videos","kn_lastSeen"].forEach(ls.del); location.reload(); };
 $("pClose").onclick = closePlayer;
 $("pPrev").onclick = () => play(curIdx - 1);
@@ -384,8 +391,8 @@ document.addEventListener("keydown", e => {
 
 /* Başlangıç */
 const q = new URLSearchParams(location.search).get("k");
-if (q && fmtCode(q).replace(/-/g, "").length >= 16) { code = fmtCode(q); ls.set("kn_code", code); history.replaceState(null, "", location.pathname + (isTV && location.search.includes("tv=1") ? "?tv=1" : "")); }
-if (!code) { show("vSetup"); }
+if (q && fmtCode(q).replace(/-/g, "").length >= 16) { code = fmtCode(q); ls.set("kn_code", code); if (!new URLSearchParams(location.search).has("keep")) history.replaceState(null, "", location.pathname + (isTV && location.search.includes("tv=1") ? "?tv=1" : "")); }
+if (!code) { show("vSetup"); if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) $("pStandalone").classList.remove("hide"); }
 else { show("vFeed"); renderFeed(); refresh(true); if (isTV) setTimeout(() => { const f = document.querySelector(".v") || $("bManage"); f.focus(); }, 300); }
 setInterval(() => { if (code && !document.hidden && $("player").classList.contains("hide")) refresh(true); }, 10 * 60 * 1000);
 }
